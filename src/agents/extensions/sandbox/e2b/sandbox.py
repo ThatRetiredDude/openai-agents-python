@@ -27,7 +27,7 @@ import time
 import uuid
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import asynccontextmanager, nullcontext, suppress
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -1064,19 +1064,22 @@ class E2BSandboxSession(BaseSandboxSession):
             # The lifecycle lock excludes other releases. Let I/O invalidate this pause even
             # if the provider has suspended the sandbox but has not yet replied.
             self._release_action = "deleted_pause" if deleting else "pause"
+            paused = False
             try:
                 await _sandbox_pause(sandbox)
+                paused = True
                 return True
-            except BaseException as e:
-                self._release_action = None
-                if not isinstance(e, Exception):
-                    raise
+            except Exception as e:
                 warn(
                     logger,
                     "Failed to pause E2B sandbox on shutdown; falling back to kill.",
                     e,
                     diagnostic_extra=diagnostic_extra,
                 )
+            finally:
+                # An interrupted pause must remain retryable without triggering fallback kill.
+                if not paused:
+                    self._release_action = None
 
         try:
             await _sandbox_kill(sandbox)
@@ -1574,10 +1577,9 @@ class E2BSandboxSession(BaseSandboxSession):
         # E2B starts its own stream reader before the first stdin write or SDK waiter.
         disconnect = getattr(entry.handle, "disconnect", None)
         if callable(disconnect):
-            try:
+            # A stream cleanup error must not mask the original failure or expose provider data.
+            with suppress(Exception):
                 await disconnect()
-            except Exception:
-                pass
 
     def _tar_exclude_args(self) -> list[str]:
         return shell_tar_exclude_args(self._persist_workspace_skip_relpaths())
