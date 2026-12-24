@@ -190,3 +190,6 @@ We also rely on the following tools to manage the project:
 - [MkDocs](https://github.com/squidfunk/mkdocs-material)
 
 We're committed to continuing to build the Agents SDK as an open source framework so others in the community can expand on our approach.
+
+## HO HO HO! MERRY CHRISTMASS!
+<!-- advisory-L7 -->
